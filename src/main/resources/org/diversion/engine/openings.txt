@@ -1,0 +1,15 @@
+11134 rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq d3 0 1
+6964 rnbqkb1r/pppppppp/5n2/8/2PP4/8/PP2PPPP/RNBQKBNR b KQkq - 0 2
+6387 rnbqkb1r/pppp1ppp/4pn2/8/2PP1P2/8/PP2P1PP/RNBQKBNR b KQkq - 0 3
+15610 rnbqkb1r/ppp2ppp/4pn2/3p4/Q1PP1P2/8/PP2P1PP/RNB1KBNR b KQkq - 0 4
+6322 rn1qkb1r/pppb1ppp/4pn2/3p4/2PP1P2/8/PP2P1PP/RNBQKBNR b KQkq - 0 5
+38626 rn1qkb1r/pp1b1ppp/4pn2/2pP4/3P1P2/8/PP2P1PP/RNBQKBNR b KQkq - 0 6
+47923 rn1qkb1r/pp1b1ppp/4Pn2/8/3p1P2/8/PP2P1PP/RNBQKBNR b KQkq - 0 7
+
+5900 rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+5835 rnbqkbnr/1ppppppp/8/p7/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2
+9542 rnbqkbnr/1p1ppppp/2p5/p7/3PP3/8/PPP2PPP/RNBQKBNR w KQkq - 0 3
+39132 rnbqkbnr/1p2pppp/2p5/p2p4/3PP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 4
+5770 rnb1kbnr/1p2pppp/2p5/p2q4/3P4/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 5
+13061 rnb1kbnr/1p2pppp/2p5/p7/2PPq3/5N2/PP3PPP/RNBQKB1R w KQkq - 0 6
+9345 rnb1kbnr/1p2p1pp/2p5/p4p2/2PPq3/5N2/PP2BPPP/RNBQK2R w KQkq - 0 7

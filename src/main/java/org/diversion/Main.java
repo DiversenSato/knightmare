@@ -1,8 +1,7 @@
 package org.diversion;
 
 import org.diversion.engine.Board;
-import org.diversion.engine.Magic;
-import org.diversion.engine.Move;
+import org.diversion.engine.movement.Move;
 import org.diversion.engine.SearchController;
 import org.diversion.sci.CommandRequest;
 import org.springframework.boot.SpringApplication;
@@ -33,7 +32,7 @@ public class Main {
         } else if (command.equals("go")) {
             board.positionsEvaluated = 0;
 
-            int score = searchController.startSearch(500);
+            int score = searchController.startSearch(100);
             logger.log("Score: " + score);
             logger.log("Positions evaluated: " + board.positionsEvaluated);
 

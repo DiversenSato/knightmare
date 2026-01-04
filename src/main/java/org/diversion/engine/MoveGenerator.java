@@ -1,5 +1,8 @@
 package org.diversion.engine;
 
+import org.diversion.engine.movement.Move;
+import org.diversion.engine.movement.MoveFlags;
+
 import java.util.Arrays;
 
 import static org.diversion.engine.Bitboards.*;
@@ -102,8 +105,8 @@ public class MoveGenerator {
         this.board = board;
     }
 
-    public int[] generateMoves(long targetMask, boolean includeQuiet) {
-        int[] moves = new int[128];
+    public short[] generateMoves(long targetMask, boolean includeQuiet) {
+        short[] moves = new short[128];
         int moveIndex = generatePawnMoves(moves, targetMask, includeQuiet);
 
         long knights = board.piecesBB[KNIGHT | board.colorToMove];
@@ -118,14 +121,14 @@ public class MoveGenerator {
 
                 int targetPiece = board.pieces[targetSquare];
                 if (targetPiece == EMPTY_PIECE) {
-                    if (includeQuiet) moves[moveIndex++] = Move.create(fromIndex, targetSquare, KNIGHT);
+                    if (includeQuiet) moves[moveIndex++] = Move.create(fromIndex, targetSquare);
                 } else if (Piece.getColor(targetPiece) != board.colorToMove) {
-                    moves[moveIndex++] = Move.create(fromIndex, targetSquare, KNIGHT, targetPiece);
+                    moves[moveIndex++] = Move.create(fromIndex, targetSquare, MoveFlags.CAPTURE);
                 }
             }
         }
 
-        long us = board.piecesByColorBB[board.colorToMove >> 4];
+        long us = board.piecesBB[board.colorToMove | PAWN] | board.piecesBB[board.colorToMove | KNIGHT] | board.piecesBB[board.colorToMove | BISHOP] | board.piecesBB[board.colorToMove | ROOK] | board.piecesBB[board.colorToMove | QUEEN] | board.piecesBB[board.colorToMove | KING]; // board.piecesByColorBB[board.colorToMove >> 4];
         while (us != 0) {
             int fromIndex = Long.numberOfTrailingZeros(us);
             us &= us - 1; // Pop first bit
@@ -143,7 +146,7 @@ public class MoveGenerator {
                 // Check en passant captures
                 if (board.enPassantTarget != 0 && currentRank == enPassantRank && (targetMask & (1L << board.enPassantTarget)) != 0) {
                     if (Math.abs(board.enPassantTarget - forwardIndex) == 1) {
-                        moves[moveIndex++] = Move.create(fromIndex, board.enPassantTarget, PAWN, EMPTY_PIECE, EMPTY_PIECE, true);
+                        moves[moveIndex++] = Move.create(fromIndex, board.enPassantTarget, MoveFlags.EN_PASSANT_CAPTURE);
                     }
                 }
 
@@ -153,20 +156,19 @@ public class MoveGenerator {
                     if (currentFile == 7 && offset == 1) continue;
 
                     int captureIndex = forwardIndex + offset;
-                    //if (captureIndex < 0 || captureIndex >= 64) continue;
                     if ((targetMask & (1L << captureIndex)) == 0) continue;
 
                     int targetPiece = board.pieces[captureIndex];
                     if (targetPiece != EMPTY_PIECE && Piece.getColor(targetPiece) != currentPieceColor) {
                         if (captureIndex >= 56 || captureIndex < 8) {
                             // Capture promotions
-                            moves[moveIndex++] = Move.create(fromIndex, captureIndex, PAWN, targetPiece, QUEEN, false);
-                            moves[moveIndex++] = Move.create(fromIndex, captureIndex, PAWN, targetPiece, ROOK, false);
-                            moves[moveIndex++] = Move.create(fromIndex, captureIndex, PAWN, targetPiece, BISHOP, false);
-                            moves[moveIndex++] = Move.create(fromIndex, captureIndex, PAWN, targetPiece, KNIGHT, false);
+                            moves[moveIndex++] = Move.create(fromIndex, captureIndex, MoveFlags.QUEEN_PROMOTION_CAPTURE);
+                            moves[moveIndex++] = Move.create(fromIndex, captureIndex, MoveFlags.ROOK_PROMOTION_CAPTURE);
+                            moves[moveIndex++] = Move.create(fromIndex, captureIndex, MoveFlags.BISHOP_PROMOTION_CAPTURE);
+                            moves[moveIndex++] = Move.create(fromIndex, captureIndex, MoveFlags.KNIGHT_PROMOTION_CAPTURE);
                         } else {
                             // Captures
-                            moves[moveIndex++] = Move.create(fromIndex, captureIndex, PAWN, targetPiece);
+                            moves[moveIndex++] = Move.create(fromIndex, captureIndex, MoveFlags.CAPTURE);
                         }
                     }
                 }
@@ -182,10 +184,10 @@ public class MoveGenerator {
                         int targetPiece = board.pieces[targetIndex];
 
                         if (targetPiece == EMPTY_PIECE) {
-                            if (includeQuiet && (targetMask & (1L << targetIndex)) != 0) moves[moveIndex++] = Move.create(fromIndex, targetIndex, piece);
+                            if (includeQuiet && (targetMask & (1L << targetIndex)) != 0) moves[moveIndex++] = Move.create(fromIndex, targetIndex);
                         } else {
                             if (Piece.getColor(targetPiece) != currentPieceColor && (targetMask & (1L << targetIndex)) != 0) {
-                                moves[moveIndex++] = Move.create(fromIndex, targetIndex, piece, targetPiece);  // captureMove;
+                                moves[moveIndex++] = Move.create(fromIndex, targetIndex, MoveFlags.CAPTURE);
                             }
                             break;
                         }
@@ -205,10 +207,10 @@ public class MoveGenerator {
                         int targetPiece = board.pieces[targetIndex];
 
                         if (targetPiece == EMPTY_PIECE) {
-                            if (includeQuiet) moves[moveIndex++] = Move.create(fromIndex, targetIndex, piece);
+                            if (includeQuiet) moves[moveIndex++] = Move.create(fromIndex, targetIndex);
                         } else {
                             if (Piece.getColor(targetPiece) != currentPieceColor) {
-                                moves[moveIndex++] = Move.create(fromIndex, targetIndex, piece, targetPiece);  // captureMove;
+                                moves[moveIndex++] = Move.create(fromIndex, targetIndex, MoveFlags.CAPTURE);
                             }
                             break;
                         }
@@ -228,10 +230,10 @@ public class MoveGenerator {
                         int targetPiece = board.pieces[targetIndex];
 
                         if (targetPiece == EMPTY_PIECE) {
-                            if (includeQuiet) moves[moveIndex++] = Move.create(fromIndex, targetIndex, piece);
+                            if (includeQuiet) moves[moveIndex++] = Move.create(fromIndex, targetIndex);
                         } else {
                             if (Piece.getColor(targetPiece) != currentPieceColor) {
-                                moves[moveIndex++] = Move.create(fromIndex, targetIndex, piece, targetPiece);  // captureMove;
+                                moves[moveIndex++] = Move.create(fromIndex, targetIndex, MoveFlags.CAPTURE);
                             }
                             break;
                         }
@@ -248,9 +250,9 @@ public class MoveGenerator {
 
                     int targetPiece = board.pieces[toSquare];
                     if (targetPiece == EMPTY_PIECE) {
-                        if (includeQuiet) moves[moveIndex++] = Move.create(fromIndex, toSquare, KING);
+                        if (includeQuiet) moves[moveIndex++] = Move.create(fromIndex, toSquare);
                     } else if (Piece.getColor(targetPiece) != currentPieceColor) {
-                        moves[moveIndex++] = Move.create(fromIndex, toSquare, KING, targetPiece);
+                        moves[moveIndex++] = Move.create(fromIndex, toSquare, MoveFlags.CAPTURE);
                     }
                 }
 
@@ -260,20 +262,20 @@ public class MoveGenerator {
                 if (board.colorToMove == Colors.WHITE) {
                     if ((board.castlingRights & 0b1000) != 0 && board.pieces[fromIndex + 1] == 0 && board.pieces[fromIndex + 2] == 0) {
                         // White king-side
-                        moves[moveIndex++] = Move.create(fromIndex, fromIndex + 2, KING);
+                        moves[moveIndex++] = Move.create(fromIndex, fromIndex + 2, MoveFlags.KING_CASTLE);
                     }
                     if ((board.castlingRights & 0b0100) != 0 && board.pieces[fromIndex - 1] == 0 && board.pieces[fromIndex - 2] == 0 && board.pieces[fromIndex - 3] == 0) {
                         // White queen-side
-                        moves[moveIndex++] = Move.create(fromIndex, fromIndex - 2, KING);
+                        moves[moveIndex++] = Move.create(fromIndex, fromIndex - 2, MoveFlags.QUEEN_CASTLE);
                     }
                 } else {
                     if ((board.castlingRights & 0b0010) != 0 && board.pieces[fromIndex + 1] == 0 && board.pieces[fromIndex + 2] == 0) {
                         // Black king-side
-                        moves[moveIndex++] = Move.create(fromIndex, fromIndex + 2, KING);
+                        moves[moveIndex++] = Move.create(fromIndex, fromIndex + 2, MoveFlags.KING_CASTLE);
                     }
                     if ((board.castlingRights & 0b0001) != 0 && board.pieces[fromIndex - 1] == 0 && board.pieces[fromIndex - 2] == 0 && board.pieces[fromIndex - 3] == 0) {
                         // White queen-side
-                        moves[moveIndex++] = Move.create(fromIndex, fromIndex - 2, KING);
+                        moves[moveIndex++] = Move.create(fromIndex, fromIndex - 2, MoveFlags.QUEEN_CASTLE);
                     }
                 }
             }
@@ -282,10 +284,15 @@ public class MoveGenerator {
         return Arrays.copyOfRange(moves, 0, moveIndex);
     }
 
-    private int generatePawnMoves(int[] moves, long targetMask, boolean includeQuiet) {
+    private int generatePawnMoves(short[] moves, long targetMask, boolean includeQuiet) {
         if (!includeQuiet) return 0;
         int moveIndex = 0;
-        long allPieces = board.piecesByColorBB[0] | board.piecesByColorBB[1];
+        long allPieces = board.piecesBB[W_PAWN] | board.piecesBB[B_PAWN] |
+                board.piecesBB[W_KNIGHT] | board.piecesBB[B_KNIGHT] |
+                board.piecesBB[W_BISHOP] | board.piecesBB[B_BISHOP] |
+                board.piecesBB[W_ROOK] | board.piecesBB[B_ROOK] |
+                board.piecesBB[W_QUEEN] | board.piecesBB[B_QUEEN] |
+                board.piecesBB[W_KING] | board.piecesBB[B_KING];
         long emptySquares = ~allPieces;
 
         // Generate single pushes
@@ -301,39 +308,39 @@ public class MoveGenerator {
             int targetSquare = Long.numberOfTrailingZeros(singlePushSquares);
             singlePushSquares &= singlePushSquares - 1;
 
-            moves[moveIndex++] = Move.create(targetSquare - upDirection, targetSquare, PAWN);
+            moves[moveIndex++] = Move.create(targetSquare - upDirection, targetSquare);
         }
         while (promotionSquares != 0) {
             int targetSquare = Long.numberOfTrailingZeros(promotionSquares);
             promotionSquares &= promotionSquares - 1;
 
-            moves[moveIndex++] = Move.create(targetSquare - upDirection, targetSquare, PAWN, EMPTY_PIECE, QUEEN, false);
-            moves[moveIndex++] = Move.create(targetSquare - upDirection, targetSquare, PAWN, EMPTY_PIECE, BISHOP, false);
-            moves[moveIndex++] = Move.create(targetSquare - upDirection, targetSquare, PAWN, EMPTY_PIECE, ROOK, false);
-            moves[moveIndex++] = Move.create(targetSquare - upDirection, targetSquare, PAWN, EMPTY_PIECE, KNIGHT, false);
+            moves[moveIndex++] = Move.create(targetSquare - upDirection, targetSquare, MoveFlags.QUEEN_PROMOTION);
+            moves[moveIndex++] = Move.create(targetSquare - upDirection, targetSquare, MoveFlags.ROOK_PROMOTION);
+            moves[moveIndex++] = Move.create(targetSquare - upDirection, targetSquare, MoveFlags.BISHOP_PROMOTION);
+            moves[moveIndex++] = Move.create(targetSquare - upDirection, targetSquare, MoveFlags.KNIGHT_PROMOTION);
         }
         while (doublePushSquares != 0) {
             int targetSquare = Long.numberOfTrailingZeros(doublePushSquares);
             doublePushSquares &= doublePushSquares - 1;
 
-            moves[moveIndex++] = Move.create(targetSquare - upDirection * 2, targetSquare, PAWN);
+            moves[moveIndex++] = Move.create(targetSquare - upDirection * 2, targetSquare, MoveFlags.DOUBLE_PAWN_PUSH);
         }
 
         return moveIndex;
     }
 
-    public int[] generateLegalMoves() {
+    public short[] generateLegalMoves() {
         return generateLegalMoves(true);
     }
 
-    public int[] generateLegalMoves(boolean includeQuiet) {
-        int[] allMoves = generateMoves(-1, includeQuiet);
-        int[] legalMoves = new int[allMoves.length];
+    public short[] generateLegalMoves(boolean includeQuiet) {
+        short[] allMoves = generateMoves(-1, includeQuiet);
+        short[] legalMoves = new short[allMoves.length];
         int legalMovesIndex = 0;
         int opponentColor = board.colorToMove == Colors.WHITE ? Colors.BLACK : Colors.WHITE;
         int kingSquare = Long.numberOfTrailingZeros(board.piecesBB[KING | board.colorToMove]);
 
-        for (int move : allMoves) {
+        for (short move : allMoves) {
             boolean isCastling = Move.isCastling(move);
             
             if (isCastling) {
@@ -352,7 +359,8 @@ public class MoveGenerator {
 
             // Make the move and check if our king is in check
             var previousState = board.makeMove(move);
-            int newKingSquare = Move.movedType(move) == KING ? Move.toIndex(move) : kingSquare;
+            int toSquare = Move.toIndex(move);
+            int newKingSquare = (board.pieces[toSquare] & 7) == KING ? toSquare : kingSquare;
             boolean kingInCheck = isSquareAttacked(newKingSquare, opponentColor);
             board.undoMove(move, previousState);
 
@@ -364,7 +372,7 @@ public class MoveGenerator {
         return Arrays.copyOfRange(legalMoves, 0, legalMovesIndex);
     }
 
-    int[] generateMovesForSquare(int square) {
+    short[] generateMovesForSquare(int square) {
         return generateMoves(1L << square, false);
     }
 
@@ -416,7 +424,12 @@ public class MoveGenerator {
         //if ((kingAttacks & board.piecesBB[KING | attackingColor]) != 0) return true;
 
         // Check for sliding piece attacks (bishop, rook, queen)
-        long allPieces = board.piecesByColorBB[0] | board.piecesByColorBB[1];
+        long allPieces = board.piecesBB[W_PAWN] | board.piecesBB[B_PAWN] |
+                board.piecesBB[W_KNIGHT] | board.piecesBB[B_KNIGHT] |
+                board.piecesBB[W_BISHOP] | board.piecesBB[B_BISHOP] |
+                board.piecesBB[W_ROOK] | board.piecesBB[B_ROOK] |
+                board.piecesBB[W_QUEEN] | board.piecesBB[B_QUEEN] |
+                board.piecesBB[W_KING] | board.piecesBB[B_KING];
 
         // Bishop and Queen diagonal attacks
         for (int[] direction : bishopDirections) {
@@ -470,12 +483,12 @@ public class MoveGenerator {
     public int performanceTest(int depth, int depthFromRoot) {
         if (depth == 0) return 1;
 
-        int[] moves = board.moveGenerator.generateLegalMoves(true);
+        short[] moves = board.moveGenerator.generateLegalMoves(true);
         int numPositions = 0;
 
         if (depth == 1) return moves.length;
 
-        for (int move : moves) {
+        for (short move : moves) {
             var state = board.makeMove(move);
             numPositions += performanceTest(depth - 1, depthFromRoot + 1);
             board.undoMove(move, state);
@@ -487,19 +500,19 @@ public class MoveGenerator {
     public int divide(int depth, int depthFromRoot) {
         if (depth == 0) return 1;
 
-        int[] moves = board.moveGenerator.generateMoves(-1, true);
+        short[] moves = board.moveGenerator.generateLegalMoves(true);
         int numPositions = 0;
 
         if (depth == 1) {
             if (depthFromRoot == 0) {
-                for (int move : moves) {
+                for (short move : moves) {
                     System.out.println(Move.toString(move) + ": 1");
                 }
             }
             return moves.length;
         }
 
-        for (int move : moves) {
+        for (short move : moves) {
             var state = board.makeMove(move);
             int nodesSearched = performanceTest(depth - 1, depthFromRoot + 1);
             board.undoMove(move, state);

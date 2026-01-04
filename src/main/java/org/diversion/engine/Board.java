@@ -1,19 +1,20 @@
 package org.diversion.engine;
 
 import org.diversion.Logger;
+import org.diversion.engine.movement.Move;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
 
 import static org.diversion.engine.Piece.*;
+import static org.diversion.engine.Zobrist.zobristCodes;
 
 public class Board {
 
     int colorToMove = Colors.WHITE;
-    int[] pieces = new int[64];
+    public int[] pieces = new int[64];
     long[] piecesBB = new long[23];
     int[] pieceCounts = new int[23];
-    public long[] piecesByColorBB = new long[2];
 
     int castlingRights = 0b1111;
     int enPassantTarget;
@@ -21,27 +22,7 @@ public class Board {
     int fullMoveNumber = 1;
     public int positionsEvaluated = 0;
 
-    public static final long[] zobristCodes = new long[781];
-    public static final int colorToMoveHashCodeIndex = 768;
     private long hash = 0;
-
-    // Zobrist initialization
-    static {
-        Random rand = new Random();
-        for (int i = 0; i < 64; i++) {
-            for (int j = 0; j < 12; j++) {
-                zobristCodes[j + i * 12] = rand.nextLong();
-            }
-        }
-        zobristCodes[colorToMoveHashCodeIndex] = rand.nextLong();  // Side to move code
-        zobristCodes[769] = rand.nextLong();  // White king-side castle
-        zobristCodes[770] = rand.nextLong();  // White king-side castle
-        zobristCodes[771] = rand.nextLong();  // Black king-side castle
-        zobristCodes[772] = rand.nextLong();  // Black king-side castle
-        for (int i = 0; i < 8; i++) {
-            zobristCodes[773 + i] = rand.nextLong();  // En-passant files
-        }
-    }
 
     public final MoveGenerator moveGenerator = new MoveGenerator(this);
     public final Evaluater evaluater = new Evaluater(this);
@@ -55,8 +36,10 @@ public class Board {
         loadFEN(fen);
     }
 
-    public BoardState makeMove(int move) {
-        BoardState previousState = new BoardState(castlingRights, enPassantTarget, halfMoveClock);
+    public BoardState makeMove(short move) {
+        final int toIndex = Move.toIndex(move);
+        final int capturedType = pieces[toIndex] & 7; // Move.capturedType(move);
+        BoardState previousState = new BoardState(castlingRights, enPassantTarget, halfMoveClock, capturedType);
         final int fromIndex = Move.fromIndex(move);
         if (pieces[fromIndex] == EMPTY_PIECE) {
             System.out.println("Error dump:");
@@ -70,9 +53,7 @@ public class Board {
             System.out.println("move: " + Move.toString(move));
             throw new IllegalArgumentException("There is no piece to move at square " + fromIndex);
         }
-        final int toIndex = Move.toIndex(move);
-        final int movedType = Move.movedType(move);
-        final int capturedType = Move.capturedType(move);
+        final int movedType = pieces[fromIndex] & 7;
         final int promotionType = Move.promotionType(move);
         final int opponentColor = colorToMove == Colors.WHITE ? Colors.BLACK : Colors.WHITE;
 
@@ -90,28 +71,20 @@ public class Board {
             piecesBB[movedType | colorToMove] ^= 1L << toIndex;
             piecesBB[movedType | opponentColor] ^= 1L << captureSquare;
 
-            piecesByColorBB[colorToMove >> 4] ^= 1L << fromIndex;
-            piecesByColorBB[colorToMove >> 4] ^= 1L << toIndex;
-            piecesByColorBB[opponentColor >> 4] ^= 1L << captureSquare;
-
             pieceCounts[PAWN | opponentColor]--;
 
             hash ^= zobristCodes[movedType - 1 + zobristColor + fromIndex * 12]; // Removes moved piece
             hash ^= zobristCodes[movedType - 1 + zobristColor + toIndex * 12]; // Adds moved piece
             hash ^= zobristCodes[6 - zobristColor + captureSquare * 12]; // Removes captured pawn
-        } else if (promotionType != EMPTY_PIECE) {
+        } else if (Move.isPromotion(move)) {
             pieces[fromIndex] = EMPTY_PIECE;
             pieces[toIndex] = promotionType | colorToMove;
 
             piecesBB[movedType | colorToMove] ^= 1L << fromIndex;
             piecesBB[promotionType | colorToMove] ^= 1L << toIndex;
 
-            piecesByColorBB[colorToMove >> 4] ^= 1L << fromIndex;
-            piecesByColorBB[colorToMove >> 4] ^= 1L << toIndex;
-
             if (capturedType != 0) {
                 piecesBB[capturedType | opponentColor] ^= 1L << toIndex;
-                piecesByColorBB[opponentColor >> 4] ^= 1L << toIndex;
                 pieceCounts[capturedType | opponentColor]--;
                 hash ^= zobristCodes[capturedType + 5 - zobristColor + toIndex * 12]; // Removes captured piece
             }
@@ -124,38 +97,30 @@ public class Board {
         } else if (Move.isCastling(move)) {
             pieces[fromIndex] = EMPTY_PIECE;
             piecesBB[movedPiece] ^= 1L << fromIndex;
-            piecesByColorBB[colorToMove >> 4] ^= 1L << fromIndex;
             hash ^= zobristCodes[movedType - 1 + zobristColor + fromIndex * 12]; // Removes moved piece
 
             pieces[toIndex] = movedPiece;
             piecesBB[movedPiece] ^= 1L << toIndex;
-            piecesByColorBB[colorToMove >> 4] ^= 1L << toIndex;
             hash ^= zobristCodes[movedType - 1 + zobristColor + toIndex * 12];
 
             int rookFromSquare = toIndex > fromIndex ? toIndex + 1 : toIndex - 2;
             pieces[rookFromSquare] = EMPTY_PIECE; // Remove rook
             piecesBB[ROOK | colorToMove] ^= 1L << rookFromSquare;
-            piecesByColorBB[colorToMove >> 4] ^= 1L << rookFromSquare;
             hash ^= zobristCodes[ROOK - 1 + zobristColor + rookFromSquare * 12];
 
             int rookToSquare = toIndex > fromIndex ? toIndex - 1 : toIndex + 1;
             pieces[rookToSquare] = ROOK | colorToMove; // Add rook
             piecesBB[ROOK | colorToMove] ^= 1L << rookToSquare;
-            piecesByColorBB[colorToMove >> 4] ^= 1L << rookToSquare;
             hash ^= zobristCodes[ROOK - 1 + zobristColor + rookToSquare * 12];
         } else {
             pieces[fromIndex] = EMPTY_PIECE;
-            pieces[toIndex] = movedType | colorToMove;
+            pieces[toIndex] = movedPiece;
 
-            piecesBB[movedType | colorToMove] ^= 1L << fromIndex;
-            piecesBB[movedType | colorToMove] ^= 1L << toIndex;
-
-            piecesByColorBB[colorToMove >> 4] ^= 1L << fromIndex;
-            piecesByColorBB[colorToMove >> 4] ^= 1L << toIndex;
+            piecesBB[movedPiece] ^= 1L << fromIndex;
+            piecesBB[movedPiece] ^= 1L << toIndex;
 
             if (capturedType != 0) {
                 piecesBB[capturedType | opponentColor] ^= 1L << toIndex;
-                piecesByColorBB[opponentColor >> 4] ^= 1L << toIndex;
                 pieceCounts[capturedType | opponentColor]--;
                 hash ^= zobristCodes[capturedType + 5 - zobristColor + toIndex * 12]; // Removes captured piece
             }
@@ -203,13 +168,13 @@ public class Board {
         return moveGenerator.isSquareAttacked(kingSquare, opponentColor);
     }
 
-    public void undoMove(int move, @NotNull BoardState previousState) {
+    public void undoMove(short move, @NotNull BoardState previousState) {
         final int opponentColor = colorToMove;
         final int fromSquare = Move.fromIndex(move);
         final int toSquare = Move.toIndex(move);
-        final int movedType = Move.movedType(move);
-        final int capturedType = Move.capturedType(move);
-        final int promotionType = Move.promotionType(move);
+        boolean isPromotion = Move.isPromotion(move);
+        final int movedType = !isPromotion ? pieces[toSquare] & 7 : PAWN;
+        final int capturedType = previousState.capturedType();
 
         switchColorToMove();
         castlingRights = previousState.castlingRights();
@@ -231,16 +196,14 @@ public class Board {
             piecesBB[movedPiece] ^= 1L << toSquare;
             piecesBB[PAWN | opponentColor] ^= 1L << captureSquare;
 
-            piecesByColorBB[colorToMove >> 4] ^= 1L << fromSquare;
-            piecesByColorBB[colorToMove >> 4] ^= 1L << toSquare;
-            piecesByColorBB[opponentColor >> 4] ^= 1L << captureSquare;
-
             pieceCounts[PAWN | opponentColor]++;
 
             hash ^= zobristCodes[movedType - 1 + zobristColor + fromSquare * 12]; // Removes moved piece
             hash ^= zobristCodes[movedType - 1 + zobristColor + toSquare * 12]; // Removes moved piece
             hash ^= zobristCodes[6 - zobristColor + captureSquare * 12]; // Adds captured pawn
-        } else if (promotionType != 0) {
+        } else if (isPromotion) {
+            int promotionType = Move.promotionType(move);
+
             pieces[fromSquare] = movedPiece;
             pieces[toSquare] = capturedType != 0 ? capturedType | opponentColor : EMPTY_PIECE; // Place captured piece or set empty if not a capture
 
@@ -248,38 +211,30 @@ public class Board {
             piecesBB[promotionType | colorToMove] ^= 1L << toSquare;
             if (capturedType != 0) piecesBB[capturedType | opponentColor] ^= 1L << toSquare;
 
-            piecesByColorBB[colorToMove >> 4] ^= 1L << fromSquare;
-            piecesByColorBB[colorToMove >> 4] ^= 1L << toSquare;
-            if (capturedType != 0) piecesByColorBB[opponentColor >> 4] ^= 1L << toSquare;
-
             pieceCounts[movedPiece]++;
             pieceCounts[promotionType | colorToMove]--;
             if (capturedType != 0) pieceCounts[capturedType | opponentColor]++;
 
-            hash ^= zobristCodes[movedType - 1 + zobristColor + fromSquare * 12]; // Adds moved piece
+            hash ^= zobristCodes[zobristColor + fromSquare * 12]; // Adds moved piece
             hash ^= zobristCodes[promotionType - 1 + zobristColor + toSquare * 12]; // Removes promoted piece
             if (capturedType != 0) hash ^= zobristCodes[capturedType - 1 + 6 - zobristColor + toSquare * 12]; // Adds captured piece
         } else if (Move.isCastling(move)) {
             pieces[fromSquare] = movedPiece;
             piecesBB[movedPiece] ^= 1L << fromSquare;
-            piecesByColorBB[colorToMove >> 4] ^= 1L << fromSquare;
             hash ^= zobristCodes[movedType - 1 + zobristColor + fromSquare * 12]; // Adds moved piece
 
             pieces[toSquare] = EMPTY_PIECE;
             piecesBB[movedPiece] ^= 1L << toSquare;
-            piecesByColorBB[colorToMove >> 4] ^= 1L << toSquare;
             hash ^= zobristCodes[movedType - 1 + zobristColor + toSquare * 12];
 
             int rookFromSquare = toSquare > fromSquare ? toSquare + 1 : toSquare - 2;
             pieces[rookFromSquare] = ROOK | colorToMove; // Add rook
             piecesBB[ROOK | colorToMove] ^= 1L << rookFromSquare;
-            piecesByColorBB[colorToMove >> 4] ^= 1L << rookFromSquare;
             hash ^= zobristCodes[ROOK - 1 + zobristColor + rookFromSquare * 12];
 
             int rookToSquare = toSquare > fromSquare ? toSquare - 1 : toSquare + 1;
             pieces[rookToSquare] = EMPTY_PIECE; // Remove rook
             piecesBB[ROOK | colorToMove] ^= 1L << rookToSquare;
-            piecesByColorBB[colorToMove >> 4] ^= 1L << rookToSquare;
             hash ^= zobristCodes[ROOK - 1 + zobristColor + rookToSquare * 12];
         } else {
             pieces[fromSquare] = movedPiece;
@@ -288,10 +243,6 @@ public class Board {
             piecesBB[movedPiece] ^= 1L << fromSquare;
             piecesBB[movedPiece] ^= 1L << toSquare;
             if (capturedType != 0) piecesBB[capturedType | opponentColor] ^= 1L << toSquare;
-
-            piecesByColorBB[colorToMove >> 4] ^= 1L << fromSquare;
-            piecesByColorBB[colorToMove >> 4] ^= 1L << toSquare;
-            if (capturedType != 0) piecesByColorBB[opponentColor >> 4] ^= 1L << toSquare;
 
             if (capturedType != 0) pieceCounts[capturedType | opponentColor]++;
 
@@ -303,7 +254,7 @@ public class Board {
 
     protected void switchColorToMove() {
         colorToMove = colorToMove == Colors.WHITE ? Colors.BLACK : Colors.WHITE;
-        hash ^= zobristCodes[colorToMoveHashCodeIndex];
+        hash ^= zobristCodes[Zobrist.colorToMoveHashCodeIndex];
     }
 
     public void loadFEN(String fen) {
@@ -316,8 +267,6 @@ public class Board {
         Arrays.fill(pieces, 0);
         Arrays.fill(piecesBB, 0);
         Arrays.fill(pieceCounts, 0);
-        piecesByColorBB[0] = 0;
-        piecesByColorBB[1] = 0;
         positionsEvaluated = 0;
 
         String[] piecePlacements = parts[0].split("/");
@@ -343,7 +292,6 @@ public class Board {
                     pieces[index] |= pieceColor;
                     piecesBB[pieces[index]] ^= 1L << index;
                     pieceCounts[pieces[index]]++;
-                    piecesByColorBB[pieceColor >> 4] ^= 1L << index;
                     file++;
                 }
             }
@@ -468,8 +416,8 @@ public class Board {
         else {
             int file = enPassantTarget % 8;
             int rank = enPassantTarget / 8;
-            builder.append(rank + 'a');
-            builder.append(file + '1');
+            builder.append((char) (file + 'a'));
+            builder.append((char) (rank + '1'));
         }
 
         builder.append(" ");

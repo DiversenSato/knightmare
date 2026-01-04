@@ -1,9 +1,18 @@
 package org.diversion.engine;
 
+import org.diversion.engine.movement.Move;
+
+import java.io.File;
+import java.util.HashMap;
+import java.util.Objects;
+import java.util.Scanner;
+
 public class Search extends Thread {
     final Board board;
-    private final TranspositionTable transpositionTable = new TranspositionTable(8 * 1024 * 1024);
-    private final int[][] killerMoves = new int[64][2];
+    private final TranspositionTable transpositionTable = new TranspositionTable(32 * 1024 * 1024);
+    private final RepetitionTable repetitionTable = new RepetitionTable(256);
+    public static final HashMap<Long, Integer> openingbook = new HashMap<>();
+    private final int[][] killerMoves = new int[256][2];
 
     private int bestMoveThisSearch = 0;
     private int bestScoreThisSearch = 0;
@@ -15,6 +24,23 @@ public class Search extends Thread {
 
     protected boolean stopSignal = false;
 
+    static {
+        File openingBookFile = new File(Objects.requireNonNull(Search.class.getResource("openings.txt")).getFile());
+        try (Scanner scanner = new Scanner(openingBookFile) ) {
+            while (scanner.hasNextLine()) {
+                String line = scanner.nextLine();
+                if (line.isBlank() || line.startsWith("#")) continue;
+
+                String[] parts = line.split(" ");
+                int move = Integer.parseInt(parts[0]);
+                long hash = Zobrist.fenToHash(line.substring(parts[0].length() + 1));
+                openingbook.put(hash, move);
+            }
+        } catch (Exception e) {
+            System.out.println("Could not load opening book: " + e.getMessage());
+        }
+    }
+
     public Search(Board board) {
         this.board = board;
     }
@@ -25,6 +51,13 @@ public class Search extends Thread {
     }
 
     public void startSearch() {
+        if (openingbook.containsKey(board.getHash())) {
+            bestMove = openingbook.get(board.getHash());
+            bestScore = 0;
+            System.out.println("info using opening book");
+            return;
+        }
+
         for (int depth = 1; depth < 100; depth++) {
             bestMoveThisSearch = 0;
             bestScoreThisSearch = Integer.MIN_VALUE + 1;
@@ -38,12 +71,24 @@ public class Search extends Thread {
                 bestScore = bestScoreThisSearch;
             }
 
+            if (Math.abs(bestScore) >= MATE_SCORE - 1000) {
+                System.out.println("info depth " + depth + " score mate " + getCheckmateScore(bestScore));
+                break;
+            }
+
             System.out.println("info depth " + depth + " score cp " + bestScore + " ms " + elapsedTime / 1_000_000);
             if (stopSignal) break;
         }
     }
 
     public void startDepth(int maxDepth) {
+        if (openingbook.containsKey(board.getHash())) {
+            bestMove = openingbook.get(board.getHash());
+            bestScore = 0;
+            System.out.println("info using opening book");
+            return;
+        }
+
         nodesSearched = 0;
         long startTime = System.nanoTime();
 
@@ -55,6 +100,11 @@ public class Search extends Thread {
             if (bestMoveThisSearch != 0) {
                 bestMove = bestMoveThisSearch;
                 bestScore = bestScoreThisSearch;
+            }
+
+            if (Math.abs(bestScore) >= MATE_SCORE - 1000) {
+                System.out.println("info depth " + depth + " score mate " + getCheckmateScore(bestScore));
+                break;
             }
 
             System.out.println("info depth " + depth + " score cp " + bestScore);
@@ -71,10 +121,11 @@ public class Search extends Thread {
     private int calculateExtensions(int move, int numExtensions) {
         if (numExtensions > 16) return 0;
         int extensions = 0;
+        int toSquare = Move.toIndex(move);
 
         if (board.isInCheck()) {
             extensions++;
-        } else if (Move.movedType(move) == Piece.PAWN && (Move.toIndex(move) / 8 == 1 || Move.toIndex(move) / 8 == 6)) {
+        } else if ((board.pieces[toSquare] & 7) == Piece.PAWN && (Move.toIndex(move) / 8 == 1 || Move.toIndex(move) / 8 == 6)) {
             // About to promote
             extensions++;
         }
@@ -84,6 +135,21 @@ public class Search extends Thread {
 
     private int negamax(int depth, int depthFromRoot, int alpha, int beta, int numExtensions) {
         if (stopSignal) return 0;
+
+        if (depthFromRoot > 0) {
+            if (board.halfMoveClock >= 100) {
+                return 0; // draw by fifty-move rule
+            }
+            if (repetitionTable.contains(board.getHash())) {
+                return 0; // draw by repetition
+            }
+
+            alpha = Math.max(alpha, -MATE_SCORE + depthFromRoot);
+            beta = Math.min(beta, MATE_SCORE - depthFromRoot);
+            if (alpha >= beta) {
+                return alpha;
+            }
+        }
 
         TTEntry ttEntry = transpositionTable.get(board.getHash(), depth);
         if (ttEntry != null) {
@@ -104,12 +170,12 @@ public class Search extends Thread {
             }
         }
 
-        if (depth == 0) return quiesce(alpha, beta);
+        if (depth == 0) return quiesce(alpha, beta, depthFromRoot);
 
-        int[] moves = board.moveGenerator.generateLegalMoves();
+        short[] moves = board.moveGenerator.generateLegalMoves();
         if (moves.length == 0) {
             if (board.isInCheck()) {
-                return -(MATE_SCORE + depth);
+                return -(MATE_SCORE - depthFromRoot);
             } else {
                 bestMoveThisSearch = 0;
                 return 0; // stalemate
@@ -118,8 +184,9 @@ public class Search extends Thread {
 
         int ttBestMove = ttEntry != null ? ttEntry.bestMove() : 0;
         sortMoves(moves, depth, depthFromRoot == 0 ? bestMove : ttBestMove);
+        int bestMoveThisPosition = 0;
 
-        for (int move : moves) {
+        for (short move : moves) {
             BoardState previousState = board.makeMove(move);
             int extension = calculateExtensions(move, numExtensions);
             int eval = -negamax(depth - 1 + extension, depthFromRoot + 1, -beta, -alpha, numExtensions + extension);
@@ -136,29 +203,45 @@ public class Search extends Thread {
 
             if (eval > alpha) {
                 alpha = eval;
-                bestMoveThisSearch = depthFromRoot == 0 ? move : bestMoveThisSearch;
-                bestScoreThisSearch = depthFromRoot == 0 ? eval : bestScoreThisSearch;
+                bestMoveThisPosition = move;
+
+                if (depthFromRoot == 0) {
+                    bestMoveThisSearch = move;
+                    bestScoreThisSearch = eval;
+                }
             }
         }
 
-        transpositionTable.put(board.getHash(), bestMoveThisSearch, depth, alpha, alpha <= beta ? TTNodeType.EXACT : TTNodeType.UPPERBOUND);
+        transpositionTable.put(board.getHash(), bestMoveThisPosition, depth, alpha, alpha <= beta ? TTNodeType.EXACT : TTNodeType.UPPERBOUND);
 
         return alpha;
     }
 
-    public int quiesce(int alpha, int beta) {
+    boolean isCheckmateScore(int score) {
+        return Math.abs(score) >= MATE_SCORE - 1000;
+    }
+
+    int getCheckmateScore(int score) {
+        if (score > 0) {
+            return (MATE_SCORE - score + 1) / 2;
+        } else {
+            return -(MATE_SCORE + score + 1) / 2;
+        }
+    }
+
+    public int quiesce(int alpha, int beta, int depthFromRoot) {
         nodesSearched++;
         int standPat = board.evaluater.evaluate();
         if (standPat >= beta) return beta;
         if (standPat > alpha) alpha = standPat;
 
-        int[] moves = board.moveGenerator.generateLegalMoves(false);
+        short[] moves = board.moveGenerator.generateLegalMoves(false);
 
         sortMoves(moves, 0, this.bestMove);
 
-        for (int move : moves) {
+        for (short move : moves) {
             BoardState previousState = board.makeMove(move);
-            int score = -quiesce(-beta, -alpha);
+            int score = -quiesce(-beta, -alpha, depthFromRoot + 1);
             board.undoMove(move, previousState);
 
             if (score >= beta) return beta;
@@ -177,12 +260,12 @@ public class Search extends Thread {
         }
     }
 
-    private int scoreMove(int move, int depth, int pvMove) {
+    private int scoreMove(short move, int depth, int pvMove) {
         if (move == pvMove) return 10000;
 
         if (Move.isCapture(move)) {
-            int victim = Move.capturedType(move);
-            int attacker = Move.movedType(move);
+            int victim = board.pieces[Move.toIndex(move)]; // Move.capturedType(move);
+            int attacker = board.pieces[Move.toIndex(move)]; // Move.movedType(move);
             return Evaluater.getPieceValue(victim) * 10 - Evaluater.getPieceValue(attacker);
         }
 
@@ -192,7 +275,7 @@ public class Search extends Thread {
         return 0;
     }
 
-    private void sortMoves(int[] moves, int depth, int pvMove) {
+    private void sortMoves(short[] moves, int depth, int pvMove) {
         int[] scores = new int[moves.length];
 
         for (int i = 0; i < moves.length; i++) {
@@ -206,7 +289,7 @@ public class Search extends Thread {
                     scores[i] = scores[j];
                     scores[j] = tempScore;
 
-                    int tempMove = moves[i];
+                    short tempMove = moves[i];
                     moves[i] = moves[j];
                     moves[j] = tempMove;
                 }

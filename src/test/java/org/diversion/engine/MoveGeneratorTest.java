@@ -99,6 +99,21 @@ class MoveGeneratorTest {
         assertFalse(executePerformanceTest(board, expectedCounts));
     }
 
+    @Test
+    public void performanceTest7() {
+        Board board = new Board("rnb1k1nr/6p1/1bp1P3/1p1q2Np/4NB2/pPP5/P3B1PP/R2Q1R1K w kq - 0 35");
+
+        int[][] expectedCounts = {
+                {1, 45},
+                {2, 1906},
+                {3, 86863},
+                {4, 3492953},
+                {5, 159683602},
+        };
+
+        assertFalse(executePerformanceTest(board, expectedCounts));
+    }
+
     private boolean executePerformanceTest(Board board, int[][] expectedCounts) {
         System.out.println(board.getFen());
 

@@ -37,6 +37,6 @@ public class Bitboards {
             builder.append("\n+---+---+---+---+---+---+---+---+");
             if (rank > 0) builder.append("\n");
         }
-        System.out.println(builder.toString());
+        System.out.println(builder);
     }
 }
