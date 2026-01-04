@@ -354,10 +354,14 @@ public class Board {
 
         String castlingRights = parts[2];
         this.castlingRights = 0;
-        if (castlingRights.contains("K")) this.castlingRights |= 0b1000;
-        if (castlingRights.contains("Q")) this.castlingRights |=  0b100;
-        if (castlingRights.contains("k")) this.castlingRights |=   0b10;
-        if (castlingRights.contains("q")) this.castlingRights |=    0b1;
+        if (pieces[4] == W_KING) {
+            if (pieces[7] == W_ROOK && castlingRights.contains("K")) this.castlingRights |= 0b1000;
+            if (pieces[0] == W_ROOK && castlingRights.contains("Q")) this.castlingRights |=  0b100;
+        }
+        if (pieces[60] == B_KING) {
+            if (pieces[63] == B_ROOK && castlingRights.contains("k")) this.castlingRights |=   0b10;
+            if (pieces[56] == B_ROOK && castlingRights.contains("q")) this.castlingRights |=    0b1;
+        }
 
         String enPassantTarget = parts[3];
         if (enPassantTarget.equals("-")) {
